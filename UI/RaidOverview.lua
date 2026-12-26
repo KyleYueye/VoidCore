@@ -1,0 +1,3 @@
+local _, VCA = ...
+VCA.RaidOverview={}
+VCA.Style.Overview(VCA.RaidOverview,true)

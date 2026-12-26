@@ -1,0 +1,49 @@
+## Interface: 120105, 120107, 120200
+## Title: VoidCore
+## Title-zhCN: 虚空核心
+## Title-zhTW: 虛空核心
+## Notes: Track Voidcore rolls, favorite gear and compare loot specialization odds in the Adventure Guide.
+## Notes-zhCN: 在冒险指南中收藏装备、比较拾取专精命中率，记录虚空核心拾取。
+## Notes-zhTW: 在冒險指南中收藏裝備、比較拾取專精命中率，記錄虛空核心拾取。
+## Version: 1.0.0
+## Author: KyleYueye, rolferik12 (original)
+## X-Website: https://github.com/KyleYueye/VoidCore
+## X-License: MIT
+## IconTexture: Interface\AddOns\VoidCore\icon.tga
+## SavedVariables: VoidCoreDB
+## SavedVariablesPerCharacter: VoidCoreCharDB
+
+Locales\enUS.lua
+Locales\deDE.lua
+Locales\esES.lua
+Locales\esMX.lua
+Locales\frFR.lua
+Locales\itIT.lua
+Locales\koKR.lua
+Locales\ptBR.lua
+Locales\ruRU.lua
+Locales\zhCN.lua
+Locales\zhTW.lua
+
+Core\Constants.lua
+Core\Data.lua
+Core\SpecInfo.lua
+Core\SeasonData.lua
+Core\LootPool.lua
+Core\LootPoolWarm.lua
+Core\VoidcacheScan.lua
+Core\Probability.lua
+Core\Detection.lua
+Core\LiveSeason.lua
+Core\Init.lua
+
+UI\History.lua
+UI\Panel.lua
+UI\PanelColumns.lua
+UI\DungeonOverview.lua
+UI\RaidOverview.lua
+UI\Reminder.lua
+UI\Options.lua
+UI\BonusRollConfirm.lua
+UI\EJHook.lua
+UI\EJHookView.lua
