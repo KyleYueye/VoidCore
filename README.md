@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/icon.png" width="100" height="100" alt="VoidCore 紫色晶体与白色星芒">
+  <img src="docs/voidcore-a7a895c6.png" width="100" height="100" alt="VoidCore 紫色晶体与白色星芒">
 </p>
 
 <h1 align="center">VoidCore · 虚空核心</h1>
