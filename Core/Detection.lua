@@ -28,6 +28,7 @@ end
 
 local function current(completing)
     local name, kind, diff, _, _, _, _, map = GetInstanceInfo()
+    if kind == "raid" then diff = VCA.RaidLootDifficulty(diff) end
     local pool = VCA.LootPool
     if kind == "party" and (diff == 8 or diff == 23) then
         local id = pool.GetSeasonDungeonByInstanceID(map) or pool.GetSeasonDungeonByName(name)

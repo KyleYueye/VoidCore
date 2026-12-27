@@ -85,7 +85,7 @@ function Style.Overview(overview,raid)
             GameTooltip:AddDoubleLine(entry.name,("收藏 %d/%d    已获取 %d 件"):format(#entry.items,entry.total,entry.obtained),.84,.78,1,1,.81,.43)
             for _,item in ipairs(entry.items) do
                 local info=VCA.Reward.Preview(kind,entry.id,entry.diff,item,entry.key)
-                local icon=info.icon and ("|T"..info.icon..":16:16:0:0:64:64:4:60:4:60|t  ") or ""
+                local icon=info.icon and ("|T"..info.icon..":16:16:0:0:100:100:6:94:6:94|t  ") or ""
                 local note=entry.unavailable[item] and "  |cffa7abc6其他难度|r" or ""
                 GameTooltip:AddLine(icon..VCA.Reward.Label(info,"物品 "..item)..note)
             end
@@ -102,7 +102,7 @@ function Style.Overview(overview,raid)
             local id=row.entry.id
             if raid then
                 if EncounterJournal_DisplayEncounter then EncounterJournal_DisplayEncounter(id)
-                elseif EncounterJournal_OpenJournal then EncounterJournal_OpenJournal(row.entry.diff,overview.instanceID,id) end
+                elseif EncounterJournal_OpenJournal then EncounterJournal_OpenJournal(row.entry.journalDiff,overview.instanceID,id) end
             elseif EncounterJournal_DisplayInstance then
                 if NavBar_Reset and EncounterJournal and EncounterJournal.navBar then NavBar_Reset(EncounterJournal.navBar) end
                 EncounterJournal_DisplayInstance(id)
@@ -119,7 +119,8 @@ function Style.Overview(overview,raid)
     end
     function overview.Refresh()
         if not f:IsShown() then return end
-        local diff=raid and (overview.difficultyID or EJ_GetDifficulty() or 14) or VCA.MythicPlusEJDifficulty
+        local journalDiff=raid and (overview.difficultyID or EJ_GetDifficulty() or 14) or VCA.MythicPlusEJDifficulty
+        local diff=VCA.RaidLootDifficulty(journalDiff)
         local entries,total,eligible,got,withFav={},0,0,0,0
         local function add(id,name)
             local key,tier
@@ -135,7 +136,7 @@ function Style.Overview(overview,raid)
             eligible=eligible+count
             got=got+obtained
             entries[#entries+1]={id=id,name=name or tostring(id),items=items,unavailable=unavailable,
-                total=count,obtained=obtained,best=best,diff=diff,key=key}
+                total=count,obtained=obtained,best=best,diff=diff,journalDiff=journalDiff,key=key}
         end
         if raid then
             for i=1,100 do

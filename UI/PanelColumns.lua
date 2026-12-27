@@ -143,15 +143,6 @@ local function PopulateItemColumn(sourceType, sourceID, difficultyID, isHighTier
         row.detail:SetText("|cffb4bad2"..slot.."|r"..
             (obtained and "   |cff84d4ab已获取|r" or ""))
 
-        -- Quality border on the icon
-        if ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality] then
-            local c = ITEM_QUALITY_COLORS[quality]
-            row.iconBorder:SetVertexColor(c.r, c.g, c.b)
-            row.iconBorder:Show()
-        else
-            row.iconBorder:Hide()
-        end
-
         -- Obtained checkbox
         row.checkbox:SetChecked(obtainedMigrated and "migrated" or obtained)
         row.checkbox.itemID = item.itemID
@@ -272,6 +263,9 @@ local function PopulateItemColumn(sourceType, sourceID, difficultyID, isHighTier
         local noticeText
         if sourceType == VCA.ContentType.RAID and difficultyID == VCA.Difficulty.RAID_LFR then
             noticeText = L["LFR_NOT_ELIGIBLE"]
+        elseif sourceType == VCA.ContentType.RAID and difficultyID == VCA.Difficulty.RAID_MYTHIC
+            and not (VCA.SeasonData.raids[sourceID] and VCA.SeasonData.raids[sourceID][difficultyID]) then
+            noticeText = "尚未读取到史诗掉落"
         else
             noticeText = L["NO_ITEMS_FOR_SPEC"]
         end
@@ -284,7 +278,6 @@ local function PopulateItemColumn(sourceType, sourceID, difficultyID, isHighTier
         noRow.nameLabel:SetText("|cff888888" .. noticeText .. "|r")
         noRow.nameLabel:SetAlpha(1)
         noRow.iconButton:SetAlpha(0.3)
-        noRow.iconBorder:Hide()
         noRow.checkbox:Hide()
         noRow.frame.itemID=nil
         noRow.frame.itemLink=nil

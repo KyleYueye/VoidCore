@@ -156,8 +156,7 @@ end)
 clearSpecBtn:Hide()
 
 -- Use only the current run's key, and only for its own dungeon.
--- Outside a run browse the high-tier pool, with Mythic journal gear and
--- no invented key number in tooltips or manual history.
+-- The Myth 1/6 preview does not set a key for odds or manual history.
 function Panel.DungeonContext(instanceID)
     local src=VCA.Detection.GetActiveSource()
     if src and src.sourceType==VCA.ContentType.MYTHIC_PLUS and src.sourceID==instanceID
@@ -202,7 +201,7 @@ voidcacheIconBtn:Hide()
 
 local voidcacheIconTex = voidcacheIconBtn:CreateTexture(nil, "ARTWORK")
 voidcacheIconTex:SetAllPoints(voidcacheIconBtn)
-voidcacheIconTex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+voidcacheIconTex:SetTexCoord(0.06, 0.94, 0.06, 0.94)
 
 local voidcacheIconHL = voidcacheIconBtn:CreateTexture(nil, "HIGHLIGHT")
 voidcacheIconHL:SetAllPoints(voidcacheIconBtn)
@@ -214,9 +213,7 @@ local function ShowVoidcacheTooltip(owner)
     end
     GameTooltip:SetOwner(owner, "ANCHOR_LEFT")
     if Panel.sourceType == VCA.ContentType.MYTHIC_PLUS then
-        local key=Panel.DungeonContext(Panel.sourceID)
-        if key then GameTooltip:SetItemByID(_currentVoidcacheID,nil,16,key)
-        else GameTooltip:SetItemByID(_currentVoidcacheID) end
+        VCA.Reward.SetDungeonCacheTooltip(GameTooltip,_currentVoidcacheID)
     elseif Panel.sourceType == VCA.ContentType.RAID then
         local ctx = _raidDiffToContext[Panel.difficultyID]
         if ctx then
@@ -460,12 +457,7 @@ local function GetOrCreateItemRow(pool, parent)
 
     local icon = iconButton:CreateTexture(nil, "ARTWORK")
     icon:SetAllPoints(iconButton)
-    icon:SetTexCoord(0.08, 0.92, 0.08, 0.92) -- trim default icon border
-
-    local iconBorder = iconButton:CreateTexture(nil, "OVERLAY")
-    iconBorder:SetTexture("Interface/Common/WhiteIconFrame")
-    iconBorder:SetAllPoints(iconButton)
-    iconBorder:Hide()
+    icon:SetTexCoord(0.06, 0.94, 0.06, 0.94)
 
     local nameLabel = rowFrame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     nameLabel:SetJustifyH("LEFT")
@@ -571,7 +563,6 @@ local function GetOrCreateItemRow(pool, parent)
         selHighlight = selHighlight,
         iconButton = iconButton,
         icon = icon,
-        iconBorder = iconBorder,
         nameLabel = nameLabel,
         checkbox = checkbox, favorite=fav, star=star, detail=detail
     }
@@ -888,6 +879,7 @@ function Panel.ReloadItemSelections()
 end
 
 function Panel.SetContext(sourceType, sourceID, difficultyID, sourceName, isRaid)
+    if sourceType == VCA.ContentType.RAID then difficultyID = VCA.RaidLootDifficulty(difficultyID) end
     if Panel.sourceType~=sourceType or Panel.sourceID~=sourceID or Panel.difficultyID~=difficultyID then
         _s.onlyFavorites=false
         itemScrollFrame:SetVerticalScroll(0)

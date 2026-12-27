@@ -592,10 +592,67 @@ end
 LootPool._cache = _cache
 LootPool._seasonRaidIDs = _seasonRaidIDs
 
--- Use the exact journal item string including context and bonuses. Never infer a
--- season's bonus IDs from a different item or substitute a weekly vault level.
+-- Keep journal links intact. Only the displayed M+ roll uses a Myth 1/6 link.
 local Reward={}
 VCA.Reward=Reward
+local mythTracks={
+    [18]={bonus=VCA.VoidcoreTrackBonusID,level=318},
+    [19]={bonus=12897,level=363},
+}
+function Reward.SetDungeonCacheTooltip(tooltip,id)
+    -- Same high-tier preview as VoidcacheScan. Never write this key into a source.
+    tooltip:SetItemByID(id,nil,16,10)
+end
+
+local function itemLevel(link)
+    if not C_Item.GetDetailedItemLevelInfo then return end
+    local ok,value,_,base=pcall(C_Item.GetDetailedItemLevelInfo,link)
+    if ok and not (issecretvalue and issecretvalue(value)) and type(value)=="number" and value>0 then
+        if issecretvalue and issecretvalue(base) then base=nil end
+        return value,base
+    end
+end
+
+local function dungeonRollLink(sd,item,original)
+    -- The bundled table is season 18. Don't apply its bonuses to an unknown season.
+    local season=sd.season
+    if not sd.live then season=18 end
+    local track=mythTracks[season]
+    if not track then return end
+    local _,_,_,slot,_,class=C_Item.GetItemInfoInstant(item)
+    local jewelry=slot=="INVTYPE_NECK" or slot=="INVTYPE_FINGER"
+    local playerLevel=UnitLevel and UnitLevel("player") or 90
+    local function build(context,bonuses)
+        if jewelry then bonuses[#bonuses+1]=13668 end
+        return ("item:%d::::::::%d:::%s:%d:%s::::::"):format(
+            item,playerLevel,context,#bonuses,table.concat(bonuses,":"))
+    end
+    local link=build(35,{track.bonus,13440,6652,class==2 and 12701 or 12699})
+    local level=itemLevel(link)
+    if level and level~=track.level then
+        -- Some returning dungeons use the shorter vendor context on PTR.
+        local alt=build(162,{track.bonus,13440})
+        if itemLevel(alt)==track.level then
+            link,level=alt,track.level
+        else
+            -- Older items may need an offset from their original base level.
+            -- Accept it only when the client confirms the resulting level.
+            local _,base=itemLevel(item)
+            if type(base)=="number" and base>0 then
+                local delta=track.level-base
+                local tags={track.bonus,1674}
+                if delta>=-100 and delta<=200 and delta~=0 then tags[3]=1472+delta
+                elseif delta>200 and delta<=400 then tags[3]=2929+delta end
+                alt=build("",tags)
+                if itemLevel(alt)==track.level then link,level=alt,track.level end
+            end
+        end
+    end
+    if original and original:find("|Hitem:",1,true) then
+        link=original:gsub("|Hitem:[^|]+|h","|H"..link.."|h",1)
+    end
+    return link,level
+end
 function Reward.KeyLevel(key)
     if (issecretvalue and issecretvalue(key)) or type(key)~="number" or key<2 or not VCA.SeasonData.live then return end
     local fn=C_MythicPlus and C_MythicPlus.GetRewardLevelForDifficultyLevel
@@ -607,7 +664,7 @@ end
 function Reward.Preview(kind,id,diff,item,key)
     local sd=VCA.SeasonData
     local raid=kind==VCA.ContentType.RAID
-    local link,ref
+    local link,ref,mythLink,actual
     if raid then
         local boss=sd.raids[id]
         local links=boss and boss.linksByDiff
@@ -619,10 +676,13 @@ function Reward.Preview(kind,id,diff,item,key)
     else
         local dungeon=sd.dungeons[id]
         link=dungeon and dungeon.links and dungeon.links[item]
+        if dungeon and kind==VCA.ContentType.MYTHIC_PLUS then
+            mythLink,actual=dungeonRollLink(sd,item,link)
+            link=mythLink or link
+        end
         if link then ref=23 end
     end
     local name,base,q,ilvl,_,_,_,_,slot,icon=C_Item.GetItemInfo(link or item)
-    local actual
     if link then
         local linked=tonumber(link:match("|cnIQ(%d+):"))
         local color=link:match("|c(%x%x%x%x%x%x%x%x)")
@@ -635,10 +695,7 @@ function Reward.Preview(kind,id,diff,item,key)
             end
         end
         q=linked or q
-        if C_Item.GetDetailedItemLevelInfo then
-            local ok,value=pcall(C_Item.GetDetailedItemLevelInfo,link)
-            if ok then actual=value end
-        end
+        actual=actual or itemLevel(link)
         if not actual or actual<=0 then actual=ilvl end
         if type(actual)~="number" or actual<=0 then actual=nil end
     end
@@ -648,10 +705,13 @@ function Reward.Preview(kind,id,diff,item,key)
         name,base,slot,icon=fallback,baseLink,loc,tex
     end
     if issecretvalue and issecretvalue(key) then key=nil end
-    local target=not raid and Reward.KeyLevel(key) or nil
+    local target=not raid and not mythLink and Reward.KeyLevel(key) or nil
     if not slot or slot=="" then
         if C_Item.GetItemInfoInstant then slot=select(4,C_Item.GetItemInfoInstant(item)) end
         if not slot or slot=="" then target=nil end
+    end
+    if mythLink and not link:find("|Hitem:",1,true) and base and base:find("|Hitem:",1,true) then
+        link=base:gsub("|Hitem:[^|]+|h","|H"..link.."|h",1)
     end
     return {name=name,link=link or base,quality=q,icon=icon,slot=slot,ref=ref,
             level=target or actual,guideLevel=actual,keyLevel=target and key,waiting=waiting}

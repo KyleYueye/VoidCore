@@ -107,6 +107,13 @@ local function reusable(sd)
     -- Earlier scans permanently discarded slotless tokens. Re-read the
     -- journal once for these caches, without touching favorites or history.
     if sd.raids and next(sd.raids) and not m.raidTokens then return false end
+    -- flexMythic only meant a scan was scheduled. Retry old gaps once,
+    -- even if bind() has already filled them from the bundled table.
+    if not m.flexRecovery then
+        for _,boss in pairs(sd.raids or {}) do
+            if not boss[16] or boss.mythicFallback then return false end
+        end
+    end
     local version,build=GetBuildInfo()
     if m.version~=version or m.build~=tostring(build) then return false end
     local season,display=calendar()
@@ -131,10 +138,16 @@ local function reusable(sd)
     return true
 end
 
+local function scanNote(sd)
+    for _,r in pairs(sd.raids or {}) do
+        if r.mythicFallback then return "，部分弹性史诗掉落使用内置数据" end
+    end
+    return sd.incomplete and "，部分团本数据不完整，可手动刷新" or ""
+end
 local function cacheHit()
     if state or force or not reusable(V.SeasonData) then return false end
     waiting,pendingUpdate,lastList=false,false,nil
-    A.status="已使用本地赛季缓存"..(V.SeasonData.incomplete and "，部分团本数据不完整，可手动刷新" or "")
+    A.status="已使用本地赛季缓存"..scanNote(V.SeasonData)
     return true
 end
 
@@ -256,7 +269,7 @@ local function discover()
     local sig=table.concat({V.VERSION,version,build,GetLocale(),class,season or 0,display or 0,rotation,
         table.concat(cmIDs,","),table.concat(keys(raid),","),mode,table.concat(guideOnly,",")},"/")
     return {ids=ids,rotation=rotation,instances=instances,raids=raid,why=where,mode=mode,guideOnly=guideOnly,
-        cache={format=CACHE_FORMAT,raidTokens=true,version=version,build=tostring(build),locale=GetLocale(),class=class,maps=table.concat(cmIDs,",")},
+        cache={format=CACHE_FORMAT,raidTokens=true,flexMythic=true,version=version,build=tostring(build),locale=GetLocale(),class=class,maps=table.concat(cmIDs,",")},
         season=season,display=display,class=class,specs=specs,signature=sig,latest=n,
         recent=tiers[n].raid,prior=tiers[n-1] and tiers[n-1].raid or {}}
 end
@@ -375,8 +388,16 @@ local function selectSource(job)
     local info=state.plan.instances[job.id]
     if info.tier then EJ_SelectTier(info.tier) end
     EJ_SelectInstance(job.id)
-    if job.diff then EJ_SetDifficulty(job.diff) end
-    if job.boss then EJ_SelectEncounter(job.boss) end
+    local flex=job.journalDiff==V.Difficulty.RAID_MYTHIC_FLEX
+    local diff=job.journalDiff or job.diff
+    -- Some single-encounter raids expose loot only at instance scope.
+    -- Keep the encounter ID check in read() even for these retries.
+    local instanceOnly=flex and job.singleBoss and job.attempt>=7
+    if job.diff then EJ_SetDifficulty(diff) end
+    if job.boss and not instanceOnly then
+        EJ_SelectEncounter(job.boss)
+        if flex and job.attempt>=4 then EJ_SetDifficulty(diff) end
+    end
     if J.ResetSlotFilter and J.GetSlotFilter and J.SetSlotFilter then J.ResetSlotFilter() end
     EJ_SetLootFilter(0,0)
 end
@@ -391,8 +412,14 @@ local function bosses(job)
         local check=J.InstanceHasDifficultyID or EJ_IsValidInstanceDifficulty
         for _,diff in ipairs({14,15,16}) do
             local valid=call(check,diff)
+            local journalDiff=diff
+            if diff==V.Difficulty.RAID_MYTHIC and call(check,V.Difficulty.RAID_MYTHIC_FLEX)==true then
+                if valid==true then job.alsoFlex=true
+                else journalDiff=V.Difficulty.RAID_MYTHIC_FLEX end
+                valid=true
+            end
             if valid~=false and (p.why[job.id]~="赛季页" or switchable~=false or valid==true) then
-                supported[diff]=true
+                supported[diff]=journalDiff
             end
         end
         -- Retry a negative result before treating the instance as non-raid.
@@ -414,7 +441,14 @@ local function bosses(job)
 end
 local function read(job)
     selectSource(job)
-    if EJ_GetDifficulty and EJ_GetDifficulty()~=job.diff then return end
+    job.reason=nil
+    if EJ_GetDifficulty then
+        local actual=EJ_GetDifficulty()
+        if V.RaidLootDifficulty(actual)~=job.diff then
+            job.reason="指南返回难度 "..tostring(actual)
+            return
+        end
+    end
     local p=state.plan
     local valid,all,metadata,tag,link={},{},{},false
     local links={}
@@ -422,12 +456,15 @@ local function read(job)
         EJ_SetLootFilter(class,spec)
         local set={}
         local n=EJ_GetNumLoot() or 0
-        if n==0 and class==0 then return end
+        if n==0 and class==0 then job.reason="指南未返回掉落" return end
         for i=1,n do
             local info=J.GetLootInfoByIndex(i)
             if not info or not positive(info.itemID) then return end
             local item=info.itemID
-            if job.boss and positive(info.encounterID) and info.encounterID~=job.boss then return end
+            if job.boss and positive(info.encounterID) and info.encounterID~=job.boss then
+                job.reason="指南返回其他首领的掉落"
+                return
+            end
             if class==0 then
                 if valid[item]==nil then
                     valid[item]=equipment(item,V.EligibleRaidDifficulties[job.diff],info.link,job.attempt)
@@ -520,6 +557,7 @@ local function accept(job,data)
         sd.raidEncounterCacheNames[job.boss]=job.name
         local r=sd.raids[job.boss] or {instanceID=job.id,bySpec={},byClass={},bonusByDiff={}}
         r[job.diff]=data.all
+        if job.diff==16 then r.mythicJournalID=job.journalDiff end
         r.bySpec[job.diff]=data.bySpec
         r.byClass[job.diff]=data.byClass
         r.bonusByDiff[job.diff]=data.link
@@ -556,12 +594,39 @@ end
 -- Keep known chest IDs only for the exact bundled rotation. A new
 -- rotation must learn its own IDs from observed rolls.
 local bundled = V.SeasonData
+local function copyList(list)
+    local out={}
+    for i,item in ipairs(list) do out[i]=item end
+    return out
+end
+local function seedFlexPools(sd)
+    if sd.season~=18 or not bundled.raids then return end
+    local class=V.SpecInfo.GetPlayerClassID()
+    for boss,instance in pairs({[2849]=1317,[2896]=1324}) do
+        local r,src=sd.raids[boss],bundled.raids[boss]
+        if r and not r[16] and r.instanceID==instance and src and src.instanceID==instance
+            and src[16] and src.byClass[16][class] then
+            r[16]=copyList(src[16])
+            r.byClass[16]={[class]=copyList(src.byClass[16][class])}
+            r.bySpec[16]={}
+            for _,spec in ipairs(V.SpecInfo.GetPlayerSpecs()) do
+                local items=src.bySpec[16][spec.specID]
+                if items then r.bySpec[16][spec.specID]=copyList(items) end
+            end
+            r.bonusByDiff[16]=src.bonusByDiff[16]
+            if r.linksByDiff then r.linksByDiff[16]=nil end
+            r.mythicJournalID=V.Difficulty.RAID_MYTHIC_FLEX
+            r.mythicFallback=true
+        end
+    end
+end
 local function seedChests(sd)
     if not bundled or not bundled.dungeonInstanceIDs or not sd.rotation then return end
     local ids={}
     for i,id in ipairs(bundled.dungeonInstanceIDs) do ids[i]=id end
     table.sort(ids)
     if #ids==0 or table.concat(ids,",")~=sd.rotation then return end
+    seedFlexPools(sd)
     for id,cache in pairs(bundled.dungeonVoidcacheIDs or {}) do
         if sd.dungeons[id] and not sd.dungeonVoidcacheIDs[id] then sd.dungeonVoidcacheIDs[id]=cache end
     end
@@ -626,17 +691,26 @@ function A.Status()
         "("..#sd.dungeons[id].all..")" end
     printV("地下城及装备数  "..table.concat(names,"、"))
     for _,id in ipairs(keys(sd.raidInstanceIDs)) do
-        local bosses,diffs=0,{}
+        local bosses,diffs,fallback=0,{},false
         for _,r in pairs(sd.raids) do
             if r.instanceID==id then
                 bosses=bosses+1
-                for d=14,16 do if r[d] then diffs[d]=true end end
+                fallback=fallback or r.mythicFallback
+                for d=14,16 do if r[d] then diffs[d]=d==16 and r.mythicJournalID or d end end
             end
         end
         local labels={}
-        for d=14,16 do if diffs[d] then labels[#labels+1]=({[14]="普通",[15]="英雄",[16]="史诗"})[d] end end
+        for d=14,16 do
+            if diffs[d] then
+                labels[#labels+1]=diffs[d]==V.Difficulty.RAID_MYTHIC_FLEX and
+                    (fallback and "弹性史诗（内置）" or "弹性史诗") or ({[14]="普通",[15]="英雄",[16]="史诗"})[d]
+            end
+        end
         printV("团本  "..(sd.instanceNames and sd.instanceNames[id] or call(EJ_GetInstanceInfo,id) or tostring(id))..
             "  "..(sd.why and sd.why[id] or "旧表").."  "..bosses.." 首领  "..table.concat(labels,"/"))
+    end
+    for boss,reason in pairs(sd.flexFailures or {}) do
+        printV((sd.raidEncounterCacheNames[boss] or tostring(boss)).."  弹性史诗  "..reason)
     end
     for _,name in pairs(sd.ignored or {}) do printV("未检测到团本难度，已跳过  "..name) end
     printV(("已匹配宝箱  地下城 %d/%d，首领 %d/%d。未匹配时仍可查看指南掉落估算。"):format(
@@ -671,7 +745,10 @@ local function finish()
                 (p.raids[id] or not next(p.raids) or old.why[id]=="手动") then
                 local cur=sd.raids[boss] or {instanceID=id,bySpec={},byClass={},bonusByDiff={}}
                 for _,diff in ipairs({14,15,16}) do
-                    if not cur[diff] and r[diff] and (not allowed or allowed[diff]) then
+                    local previousID=diff==16 and r.mythicJournalID or diff
+                    if not cur[diff] and r[diff] and not (diff==16 and r.mythicFallback)
+                        and (not allowed or allowed[diff]==previousID) then
+                        if diff==16 then cur.mythicJournalID=previousID end
                         cur[diff],cur.bySpec[diff],cur.byClass[diff],cur.bonusByDiff[diff]=
                     r[diff],r.bySpec[diff],r.byClass[diff],r.bonusByDiff[diff]
                     cur.linksByDiff=cur.linksByDiff or {}
@@ -689,8 +766,9 @@ local function finish()
         end
     end
     if count(sd.raids)==0 or s.skipped>0 then sd.incomplete=true end
+    sd.cache.flexRecovery=true
     publish(sd,p.class)
-    A.status="已更新"..(sd.incomplete and "，部分团本数据尚未开放或无法核对" or "")
+    A.status="已更新"..scanNote(sd)
     _G[V.GLOBAL_DB_NAME].ptrLastRead={timestamp=time(),status=A.status,signature=sd.signature,counts=summary(sd)}
     state=nil
     force,waiting,pendingUpdate,tries=false,false,false,0
@@ -710,7 +788,9 @@ local function step()
         if list then
             for _,boss in ipairs(list) do
                 for _,diff in ipairs(keys(s.supported[j.id])) do
-                    push({id=j.id,boss=boss.id,name=boss.name,diff=diff,probe=j.probe})
+                    push({id=j.id,boss=boss.id,name=boss.name,diff=diff,
+                          journalDiff=s.supported[j.id][diff],singleBoss=#list==1,probe=j.probe,
+                          alsoFlex=diff==16 and j.alsoFlex})
                 end
             end
             done=true
@@ -753,8 +833,19 @@ local function step()
             done=true
         end
     end
-    if not done and j.attempt>=(j.probe and 4 or j.diff==23 and 16 or 7) then
+    local flex=j.journalDiff==V.Difficulty.RAID_MYTHIC_FLEX
+    if not done and j.attempt>=(flex and 11 or j.probe and 4 or j.diff==23 and 16 or 7) then
         if j.diff==23 then return fail(A.status.." 时未获取稳定的装备列表") end
+        if j.alsoFlex then
+            j.journalDiff=V.Difficulty.RAID_MYTHIC_FLEX
+            s.supported[j.id][16]=j.journalDiff
+            j.alsoFlex,j.attempt,j.links,j.last=nil,0,nil,nil
+            return .12
+        end
+        if flex and not j.probe then
+            s.data.flexFailures=s.data.flexFailures or {}
+            s.data.flexFailures[j.boss]=j.reason or "掉落或专精数据未稳定"
+        end
         if not j.probe then s.skipped=s.skipped+1 end
         done=true
     end
@@ -843,6 +934,7 @@ function A.PromptSource(entry)
     local sd=V.SeasonData
     if not sd.live or not entry or not positive(entry.displayItemID) then return end
     local name,kind,diff,_,_,_,_,map=GetInstanceInfo()
+    if kind=="raid" then diff=V.RaidLootDifficulty(diff) end
     if kind=="party" and entry.itemContext==16 then
         local id=L.GetSeasonDungeonByInstanceID(map) or L.GetSeasonDungeonByName(name)
         if id then

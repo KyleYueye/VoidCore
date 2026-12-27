@@ -191,20 +191,21 @@ winHeaderDiv:Hide()
 -- Item icon
 local winItemIcon = win:CreateTexture(nil, "ARTWORK")
 winItemIcon:SetSize(40, 40)
+winItemIcon:SetTexCoord(0.06, 0.94, 0.06, 0.94)
 winItemIcon:SetPoint("TOPLEFT", win, "TOPLEFT", 16, -14)
-winItemIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 winItemIcon:Hide()
 
 -- Transparent button over the icon for tooltip hit-testing
 local winIconBtn = CreateFrame("Button", nil, win)
 winIconBtn:SetAllPoints(winItemIcon)
-winIconBtn:SetScript("OnEnter", function(self)
+local function ShowRollTooltip(self)
     if cachedDisplayItemID then
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        if cachedPromptData and cachedPromptData.itemContext then
-            -- Use the exact context from SPELL_CONFIRMATION_PROMPT for a correctly
-            -- contextualized tooltip (right ilvl, affixes, track, etc.).
-            GameTooltip:SetItemByID(cachedDisplayItemID, nil, cachedPromptData.itemContext,
+        local context=cachedPromptData and cachedPromptData.itemContext
+        if context==16 or (not context and cachedSource and cachedSource.sourceType==VCA.ContentType.MYTHIC_PLUS) then
+            VCA.Reward.SetDungeonCacheTooltip(GameTooltip,cachedDisplayItemID)
+        elseif context then
+            GameTooltip:SetItemByID(cachedDisplayItemID, nil, context,
                 cachedPromptData.treasureContextLevel)
         else
             -- Preview mode or no prompt data: fall back to plain hyperlink.
@@ -222,7 +223,8 @@ winIconBtn:SetScript("OnEnter", function(self)
             onEnter(ejBtn)
         end
     end
-end)
+end
+winIconBtn:SetScript("OnEnter", ShowRollTooltip)
 winIconBtn:SetScript("OnLeave", function()
     GameTooltip:Hide()
 end)
@@ -350,7 +352,7 @@ local function ShowChanceTooltip(owner)
     GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
     GameTooltip:SetText(L["BONUS_ROLL_WANTED_TOOLTIP_TITLE"], 0.85, 0.3, 1)
     for _, row in ipairs(rows) do
-        local iconMarkup = row.itemTexture and ("|T" .. row.itemTexture .. ":14:14:0:0:64:64:4:60:4:60|t ") or "  "
+        local iconMarkup = row.itemTexture and ("|T" .. row.itemTexture .. ":14:14:0:0:100:100:6:94:6:94|t ") or "  "
         local nameColored = row.itemName
         local slotText = (row.equipLoc and _G[row.equipLoc] and _G[row.equipLoc] ~= "") and
                              (" |cff888888[" .. _G[row.equipLoc] .. "]|r") or ""
@@ -669,7 +671,7 @@ local function ShowSpecList(source, dynY)
                     GameTooltip:AddLine(L["BONUS_ROLL_WANTED_TOOLTIP_TITLE"], 0.85, 0.3, 1)
                     for _, item in ipairs(wantedItems) do
                         local iconMarkup = item.itemTexture and
-                                               ("|T" .. item.itemTexture .. ":14:14:0:0:64:64:4:60:4:60|t ") or "  "
+                                               ("|T" .. item.itemTexture .. ":14:14:0:0:100:100:6:94:6:94|t ") or "  "
                         local nameColored = item.itemName
                         local slotText = (item.equipLoc and _G[item.equipLoc] and _G[item.equipLoc] ~= "") and
                                              (" |cff888888[" .. _G[item.equipLoc] .. "]|r") or ""
@@ -913,6 +915,7 @@ function BRC.Show()
             source.difficultyID = VCA.MythicPlusEJDifficulty
         else
             local _, _, diffID = GetInstanceInfo()
+            diffID = VCA.RaidLootDifficulty(diffID)
             source.difficultyID = (VCA.EligibleRaidDifficulties[diffID] and diffID) or VCA.Difficulty.RAID_NORMAL
         end
     end
@@ -1195,10 +1198,7 @@ eventFrame:SetScript("OnEvent", function(self, event, ...)
             -- If the tooltip is already open over the icon, re-request the real
             -- item now that the cache has been busted.
             if GameTooltip:IsShown() and GameTooltip:GetOwner() == winIconBtn then
-                local link = cachedItemLink or (cachedDisplayItemID and ("item:" .. cachedDisplayItemID))
-                if link then
-                    GameTooltip:SetHyperlink(link)
-                end
+                ShowRollTooltip(winIconBtn)
             end
         end
         -- Defer clearing the flag so any BonusRollFrame:OnHide that Blizzard fires

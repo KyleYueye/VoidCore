@@ -389,8 +389,8 @@ local function create()
         hl:SetColorTexture(.47,.38,.8,.24)
         r.icon=r:CreateTexture(nil,"ARTWORK")
         r.icon:SetSize(23,23)
+        r.icon:SetTexCoord(0.06, 0.94, 0.06, 0.94)
         r.icon:SetPoint("LEFT",col[3],0)
-        r.icon:SetTexCoord(.08,.92,.08,.92)
         r.fields={}
         for j=1,#headers do
             local pad=j==3 and 29 or 0

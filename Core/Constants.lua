@@ -5,7 +5,7 @@ local addonName, VCA = ...
 VCA.ADDON_NAME = addonName
 local locale = GetLocale()
 VCA.DISPLAY_NAME = (locale == "zhCN" and "虚空核心") or (locale == "zhTW" and "虛空核心") or "VoidCore"
-VCA.VERSION = "1.0.0"
+VCA.VERSION = "1.1.0"
 VCA.SCHEMA_VERSION = 2
 VCA.CHAR_DB_NAME = "VoidCoreCharDB"
 VCA.GLOBAL_DB_NAME = "VoidCoreDB"
@@ -30,10 +30,18 @@ VCA.Difficulty = {
     RAID_NORMAL = 14,
     RAID_HEROIC = 15,
     RAID_MYTHIC = 16,
+    RAID_MYTHIC_FLEX = 233,
     DUNGEON_NORMAL = 1,
     DUNGEON_HEROIC = 2,
     DUNGEON_MYTHIC = 23 -- covers both Mythic and Mythic+ in the EJ
 }
+
+-- Use the actual ID when querying the journal. Store both forms of Mythic
+-- under the same per-boss key for gear, favorites, rolls and external readers.
+function VCA.RaidLootDifficulty(id)
+    if id == VCA.Difficulty.RAID_MYTHIC_FLEX then return VCA.Difficulty.RAID_MYTHIC end
+    return id
+end
 
 -- Raid difficulties that are eligible for Nebulous Voidcores.
 VCA.EligibleRaidDifficulties = {
