@@ -23,7 +23,10 @@ function Style.Overview(overview,raid)
     VCA.History.Attach(f)
     local close=CreateFrame("Button",nil,f,"UIPanelCloseButton")
     close:SetPoint("TOPRIGHT",-4,-5)
-    close:SetScript("OnClick",function() overview.Hide() end)
+    close:SetScript("OnClick",function()
+        VCA.DungeonOverview.SetMinimized(true)
+        overview.Hide()
+    end)
     local star=Style.Star(f,17)
     star:SetPoint("TOPLEFT",17,-46)
     local summary=label(f,39,44,480)
@@ -82,6 +85,7 @@ function Style.Overview(overview,raid)
             local entry=row.entry
             GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
             GameTooltip:ClearLines()
+            if entry.raidName then GameTooltip:AddLine(entry.raidName,.68,.8,1) end
             GameTooltip:AddDoubleLine(entry.name,("收藏 %d/%d    已获取 %d 件"):format(#entry.items,entry.total,entry.obtained),.84,.78,1,1,.81,.43)
             for _,item in ipairs(entry.items) do
                 local info=VCA.Reward.Preview(kind,entry.id,entry.diff,item,entry.key)
@@ -101,8 +105,17 @@ function Style.Overview(overview,raid)
             GameTooltip:Hide()
             local id=row.entry.id
             if raid then
-                if EncounterJournal_DisplayEncounter then EncounterJournal_DisplayEncounter(id)
-                elseif EncounterJournal_OpenJournal then EncounterJournal_OpenJournal(row.entry.journalDiff,overview.instanceID,id) end
+                local entry=row.entry
+                if not overview.instanceID and EncounterJournal_OpenJournal then
+                    EncounterJournal_OpenJournal(entry.journalDiff,entry.instanceID,id)
+                elseif EncounterJournal_DisplayEncounter then
+                    if not overview.instanceID and EncounterJournal_DisplayInstance then
+                        EncounterJournal_DisplayInstance(entry.instanceID)
+                    end
+                    EncounterJournal_DisplayEncounter(id)
+                elseif EncounterJournal_OpenJournal then
+                    EncounterJournal_OpenJournal(entry.journalDiff,entry.instanceID,id)
+                end
             elseif EncounterJournal_DisplayInstance then
                 if NavBar_Reset and EncounterJournal and EncounterJournal.navBar then NavBar_Reset(EncounterJournal.navBar) end
                 EncounterJournal_DisplayInstance(id)
@@ -121,8 +134,14 @@ function Style.Overview(overview,raid)
         if not f:IsShown() then return end
         local journalDiff=raid and (overview.difficultyID or EJ_GetDifficulty() or 14) or VCA.MythicPlusEJDifficulty
         local diff=VCA.RaidLootDifficulty(journalDiff)
+        local allRaids=raid and not overview.instanceID
+        -- Difficulty can still belong to the previous dungeon on the list.
+        if allRaids then
+            if not VCA.EligibleRaidDifficulties[diff] then diff=VCA.Difficulty.RAID_NORMAL end
+            journalDiff=diff
+        end
         local entries,total,eligible,got,withFav={},0,0,0,0
-        local function add(id,name)
+        local function add(id,name,instanceID,raidName)
             local key,tier
             if not raid then key,tier=VCA.Panel.DungeonContext(id) end
             if not id then return end
@@ -135,14 +154,47 @@ function Style.Overview(overview,raid)
             if #items>0 then total=total+#items withFav=withFav+1 end
             eligible=eligible+count
             got=got+obtained
+            local targetDiff=journalDiff
+            if allRaids and diff==16 then
+                local boss=VCA.SeasonData.raids[id]
+                targetDiff=boss and boss.mythicJournalID or diff
+            end
             entries[#entries+1]={id=id,name=name or tostring(id),items=items,unavailable=unavailable,
-                total=count,obtained=obtained,best=best,diff=diff,journalDiff=journalDiff,key=key}
+                total=count,obtained=obtained,best=best,diff=diff,journalDiff=targetDiff,key=key,
+                instanceID=instanceID,raidName=raidName}
         end
-        if raid then
+        if allRaids then
+            -- The list has no selected instance. Use the season catalog and
+            -- never change the journal selection just to render its sidebar.
+            local sd=VCA.SeasonData
+            local byRaid,ids={},{}
+            for id,boss in pairs(sd.raids or {}) do
+                local inst=boss.instanceID
+                if inst and VCA.LootPool.IsCurrentSeasonRaid(inst) then
+                    if not byRaid[inst] then byRaid[inst]={};ids[#ids+1]=inst end
+                    byRaid[inst][#byRaid[inst]+1]=id
+                end
+            end
+            table.sort(ids)
+            for _,inst in ipairs(ids) do
+                local name=(sd.instanceNames or {})[inst] or EJ_GetInstanceInfo(inst)
+                local remaining={}
+                for _,id in ipairs(byRaid[inst]) do remaining[id]=true end
+                for i=1,100 do
+                    local title,_,id=EJ_GetEncounterInfoByIndex(i,inst)
+                    if not title then break end
+                    if remaining[id] then add(id,title,inst,name);remaining[id]=nil end
+                end
+                table.sort(byRaid[inst])
+                for _,id in ipairs(byRaid[inst]) do
+                    if remaining[id] then add(id,(sd.raidEncounterCacheNames or {})[id],inst,name) end
+                end
+            end
+        elseif raid then
             for i=1,100 do
                 local name,_,id=EJ_GetEncounterInfoByIndex(i,overview.instanceID)
                 if not name then break end
-                add(id,name)
+                add(id,name,overview.instanceID)
             end
         else
             for _,id in ipairs(VCA.LootPool.GetSeasonDungeonInstanceIDs()) do

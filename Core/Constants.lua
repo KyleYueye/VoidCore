@@ -5,7 +5,7 @@ local addonName, VCA = ...
 VCA.ADDON_NAME = addonName
 local locale = GetLocale()
 VCA.DISPLAY_NAME = (locale == "zhCN" and "虚空核心") or (locale == "zhTW" and "虛空核心") or "VoidCore"
-VCA.VERSION = "1.1.0"
+VCA.VERSION = "1.1.1"
 VCA.SCHEMA_VERSION = 2
 VCA.CHAR_DB_NAME = "VoidCoreCharDB"
 VCA.GLOBAL_DB_NAME = "VoidCoreDB"

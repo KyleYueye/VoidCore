@@ -5,7 +5,7 @@
 ## Notes: Track Voidcore rolls, favorite gear and compare loot specialization odds in the Adventure Guide.
 ## Notes-zhCN: 在冒险指南中收藏装备、比较拾取专精命中率，记录虚空核心拾取。
 ## Notes-zhTW: 在冒險指南中收藏裝備、比較拾取專精命中率，記錄虛空核心拾取。
-## Version: 1.1.0
+## Version: 1.1.1
 ## Author: KyleYueye, rolferik12 (original)
 ## X-Website: https://github.com/KyleYueye/VoidCore
 ## X-License: MIT

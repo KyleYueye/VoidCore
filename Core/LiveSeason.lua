@@ -100,8 +100,26 @@ local function metadata(sd)
     return sd.cache
 end
 
+-- A journal page can lag behind the selection. A complete-looking cache
+-- built from one stale page can otherwise hide every raid on the next login.
+local function invalidPools(sd)
+    if not next(sd.raids or {}) and next(sd.ignored or {}) then
+        return "未读到当季团本难度"
+    end
+    local owners={}
+    for id,d in pairs(sd.dungeons or {}) do
+        for boss in pairs(d.byEncounter or {}) do
+            if positive(boss) then
+                if owners[boss] and owners[boss]~=id then return "多个地下城返回了同一首领的掉落" end
+                owners[boss]=id
+            end
+        end
+    end
+end
+
 local function reusable(sd)
     if not sd or not sd.live or not sd.dungeonInstanceIDs or #sd.dungeonInstanceIDs==0 then return false end
+    if invalidPools(sd) then return false end
     local m=metadata(sd)
     if not m or m.format~=CACHE_FORMAT or m.locale~=GetLocale() or m.class~=V.SpecInfo.GetPlayerClassID() then return false end
     -- Earlier scans permanently discarded slotless tokens. Re-read the
@@ -403,6 +421,8 @@ local function selectSource(job)
 end
 local function bosses(job)
     selectSource(job)
+    local current=call(EJ_GetCurrentInstance)
+    if positive(current) and current~=job.id then return end
     if job.setup then
         local supported={}
         local p=state.plan
@@ -442,6 +462,8 @@ end
 local function read(job)
     selectSource(job)
     job.reason=nil
+    local current=call(EJ_GetCurrentInstance)
+    if positive(current) and current~=job.id then job.reason="指南仍在切换副本";return end
     if EJ_GetDifficulty then
         local actual=EJ_GetDifficulty()
         if V.RaidLootDifficulty(actual)~=job.diff then
@@ -451,11 +473,13 @@ local function read(job)
     end
     local p=state.plan
     local valid,all,metadata,tag,link={},{},{},false
+    local checkedOwners={}
     local links={}
     local function filtered(class,spec)
         EJ_SetLootFilter(class,spec)
         local set={}
         local n=EJ_GetNumLoot() or 0
+        if call(EJ_IsLootListOutOfDate)==true then return end
         if n==0 and class==0 then job.reason="指南未返回掉落" return end
         for i=1,n do
             local info=J.GetLootInfoByIndex(i)
@@ -466,6 +490,14 @@ local function read(job)
                 return
             end
             if class==0 then
+                if positive(info.encounterID) and not checkedOwners[info.encounterID] then
+                    local _,_,_,_,_,parent=call(EJ_GetEncounterInfo,info.encounterID)
+                    if positive(parent) and parent~=job.id then
+                        job.reason="指南返回了其他副本的掉落"
+                        return
+                    end
+                    checkedOwners[info.encounterID]=true
+                end
                 if valid[item]==nil then
                     valid[item]=equipment(item,V.EligibleRaidDifficulties[job.diff],info.link,job.attempt)
                 end
@@ -479,6 +511,7 @@ local function read(job)
             elseif valid[item]==nil then return end
             if valid[item] then set[item]=true end
         end
+        if call(EJ_IsLootListOutOfDate)==true then return end
         return set
     end
     all=filtered(0,0)
@@ -765,6 +798,10 @@ local function finish()
             end
         end
     end
+    local invalid=invalidPools(sd)
+    if invalid or (next(p.raids) and not next(sd.raids)) then
+        return fail(invalid or "团本首领列表尚未就绪")
+    end
     if count(sd.raids)==0 or s.skipped>0 then sd.incomplete=true end
     sd.cache.flexRecovery=true
     publish(sd,p.class)
@@ -915,6 +952,7 @@ function A.Load()
     if not _G[V.GLOBAL_DB_NAME] then return end
     local class=V.SpecInfo.GetPlayerClassID()
     local sd=store()[class]
+    if sd and sd.live and invalidPools(sd) then return end
     if sd and sd.live and sd.dungeonInstanceIDs and #sd.dungeonInstanceIDs>0 and
        sd.dungeons and sd.raids and sd.raidInstanceIDs and sd.instanceNames and
        sd.dungeonVoidcacheIDs and sd.raidEncounterCacheIDs and sd.dungeonVoidcacheNames and sd.raidEncounterCacheNames then

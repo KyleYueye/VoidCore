@@ -46,7 +46,7 @@ local function IsEJShowingRelevantContent()
             return VCA.Panel.IsShown() and VCA.Panel.sourceType == VCA.ContentType.RAID
         end
         local _, _, _, _, _, journalInstanceID = EJ_GetEncounterInfo(encounterID)
-        return journalInstanceID and VCA.LootPool.IsCurrentSeasonRaid(journalInstanceID)
+        return journalInstanceID==instanceID and VCA.LootPool.IsCurrentSeasonRaid(journalInstanceID)
     end
 
     if not IsEJDungeonsTabSelected() then
@@ -60,14 +60,11 @@ local function IsEJShowingOverviewContext()
         return false
     end
 
-    if IsEJDungeonsTabSelected() and IsEJOnInstanceListView() then
-        return true
+    if IsEJOnInstanceListView() then
+        return IsEJDungeonsTabSelected() or IsEJRaidsTabSelected()
     end
 
     if not IsEJRaidsTabSelected() then
-        return false
-    end
-    if IsEJOnInstanceListView() then
         return false
     end
 
@@ -83,14 +80,21 @@ local function IsEJShowingOverviewContext()
         ((not encounterID or encounterID == 0) or _s.forcedRaidOverviewInstanceID == instanceID) then
         return true
     end
+    if IsCurrentSeasonRaidInstance(instanceID) and encounterID and encounterID>0 then
+        local _,_,_,_,_,parent=EJ_GetEncounterInfo(encounterID)
+        return parent~=instanceID
+    end
 
     return false
 end
 
 function EJHook.UpdateToggleVisibility()
+    -- Both buttons share an anchor. A stale encounterID while changing
+    -- raids must never let the detail button cover the overview button.
+    local overview=IsEJShowingOverviewContext()
     local btn = EJHook.toggleBtn
     if btn then
-        if IsEJShowingRelevantContent() then
+        if not overview and IsEJShowingRelevantContent() then
             btn:Show()
         else
             btn:Hide()
@@ -102,7 +106,7 @@ function EJHook.UpdateToggleVisibility()
         overviewBtn:ClearAllPoints()
         overviewBtn:SetPoint("RIGHT", EncounterJournal.CloseButton, "LEFT", -4, 0)
 
-        if IsEJShowingOverviewContext() then
+        if overview then
             overviewBtn:Show()
         else
             overviewBtn:Hide()
@@ -126,6 +130,8 @@ function EJHook.ShowOverviewIfAllowed()
     if IsEJOnInstanceListView() then
         if IsEJDungeonsTabSelected() then
             VCA.DungeonOverview.Show()
+        elseif IsEJRaidsTabSelected() then
+            VCA.RaidOverview.Show(nil,EJ_GetDifficulty())
         end
         return
     end
@@ -136,9 +142,7 @@ function EJHook.ShowOverviewIfAllowed()
         return
     end
 
-    local encounterID = EncounterJournal and EncounterJournal.encounterID
-    if IsCurrentSeasonRaidInstance(instanceID) and
-        ((not encounterID or encounterID == 0) or _s.forcedRaidOverviewInstanceID == instanceID) then
+    if IsCurrentSeasonRaidInstance(instanceID) then
         local difficultyID = EJ_GetDifficulty() or VCA.Difficulty.RAID_NORMAL
         VCA.RaidOverview.Show(instanceID, difficultyID)
     end
@@ -166,7 +170,7 @@ function EJHook.ReevaluateAndShow()
         return
     end
 
-    if _s.forcedRaidOverviewInstanceID and _s.forcedRaidOverviewInstanceID == instanceID then
+    if IsEJShowingOverviewContext() then
         VCA.Panel.Hide()
         EJHook.ShowOverviewIfAllowed()
         return
@@ -187,7 +191,7 @@ function EJHook.ReevaluateAndShow()
         if not name then
             return
         end
-        if not VCA.LootPool.IsCurrentSeasonRaid(journalInstanceID) then
+        if journalInstanceID~=instanceID or not VCA.LootPool.IsCurrentSeasonRaid(journalInstanceID) then
             return
         end
 
@@ -218,20 +222,15 @@ function EJHook.QueueReevaluateAndShow()
     _s.pendingReevaluate = true
     C_Timer.After(0, function()
         _s.pendingReevaluate = false
-        if VCA.Panel.IsMinimized() then
-            return
+        -- The detail panel and the overview have independent minimize flags.
+        -- Always resync the icon once Blizzard finishes switching pages.
+        if not VCA.Panel.IsMinimized() or IsEJShowingOverviewContext() then
+            EJHook.ReevaluateAndShow()
+        else
+            VCA.Panel.Hide()
+            VCA.DungeonOverview.Hide()
+            VCA.RaidOverview.Hide()
         end
-
-        -- When raid overview was explicitly selected, avoid extra deferred pass.
-        local currentInstanceID = EncounterJournal and EncounterJournal.instanceID
-        if _s.forcedRaidOverviewInstanceID and currentInstanceID and _s.forcedRaidOverviewInstanceID ==
-            currentInstanceID then
-            EJHook.ShowOverviewIfAllowed()
-            EJHook.UpdateToggleVisibility()
-            return
-        end
-
-        EJHook.ReevaluateAndShow()
         EJHook.UpdateToggleVisibility()
     end)
 end
@@ -239,9 +238,6 @@ end
 -- Exposed so LootPool.WarmCache can nudge EJ after cache/season readiness.
 function EJHook.TryReevaluate()
     if not EncounterJournal or not EncounterJournal:IsShown() then
-        return
-    end
-    if VCA.Panel.IsMinimized() then
         return
     end
     EJHook.QueueReevaluateAndShow()

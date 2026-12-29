@@ -26,6 +26,14 @@ _s.forcedRaidOverviewInstanceID = _s.forcedRaidOverviewInstanceID or nil
 local EJ_TAB_DUNGEONS = 4
 local EJ_TAB_RAIDS = 5
 
+local function selectedTab(key,fallback)
+    local tab=EncounterJournal[key]
+    local id=type(tab)=="table" and tab.GetID and tab:GetID()
+    local selected=PanelTemplates_GetSelectedTab and PanelTemplates_GetSelectedTab(EncounterJournal)
+    if type(selected)~="number" then selected=EncounterJournal.selectedTab end
+    return selected==((type(id)=="number" and id>0) and id or fallback)
+end
+
 local function IsEJOnInstanceListView()
     return EncounterJournal and EncounterJournal.instanceSelect and EncounterJournal.instanceSelect:IsShown()
 end
@@ -45,11 +53,7 @@ local function IsEJDungeonsTabSelected()
     end
     local id = VisibleInstance()
     if id then return VCA.LootPool.IsCurrentSeasonDungeon(id) end
-    if not PanelTemplates_GetSelectedTab then
-        return false
-    end
-    local selected = PanelTemplates_GetSelectedTab(EncounterJournal)
-    return selected == EJ_TAB_DUNGEONS
+    return selectedTab("dungeonsTab",EJ_TAB_DUNGEONS)
 end
 
 local function IsEJRaidsTabSelected()
@@ -58,11 +62,7 @@ local function IsEJRaidsTabSelected()
     end
     local id = VisibleInstance()
     if id then return VCA.LootPool.IsCurrentSeasonRaid(id) end
-    if not PanelTemplates_GetSelectedTab then
-        return false
-    end
-    local selected = PanelTemplates_GetSelectedTab(EncounterJournal)
-    return selected == EJ_TAB_RAIDS
+    return selectedTab("raidsTab",EJ_TAB_RAIDS)
 end
 
 local function IsCurrentSeasonRaidInstance(instanceID)
@@ -231,8 +231,10 @@ hooksecurefunc("EJ_SetDifficulty", function(difficultyID)
         return
     end
     if VCA.RaidOverview.IsShown() then
-        local instanceID = EncounterJournal and EncounterJournal.instanceID
-        if instanceID and instanceID > 0 then
+        local instanceID = VisibleInstance()
+        if IsEJOnInstanceListView() and IsEJRaidsTabSelected() then
+            VCA.RaidOverview.Show(nil,difficultyID)
+        elseif instanceID and IsCurrentSeasonRaidInstance(instanceID) then
             VCA.RaidOverview.Show(instanceID, difficultyID)
         end
     end
@@ -254,8 +256,10 @@ end)
 
 local syncFrame = CreateFrame("Frame")
 syncFrame:RegisterEvent("PLAYER_LOGIN")
+syncFrame:RegisterEvent("ADDON_LOADED")
 syncFrame:RegisterEvent("CHALLENGE_MODE_MAPS_UPDATE")
-syncFrame:SetScript("OnEvent", function(self, event)
+local loggedIn,attached=false,false
+syncFrame:SetScript("OnEvent", function(self, event, name)
     if event == "CHALLENGE_MODE_MAPS_UPDATE" then
         -- M+ rotation may have changed (new season); rebuild season state and
         -- invalidate in-session loot cache so future reads repopulate from fresh data.
@@ -263,16 +267,18 @@ syncFrame:SetScript("OnEvent", function(self, event)
         return
     end
 
-    -- PLAYER_LOGIN
-    self:UnregisterEvent("PLAYER_LOGIN")
-
-    if not EncounterJournal and EncounterJournal_LoadUI then
-        EncounterJournal_LoadUI()
-    end
-
-    if not EncounterJournal then
+    if event=="PLAYER_LOGIN" then
+        self:UnregisterEvent("PLAYER_LOGIN")
+        loggedIn=true
+        if not EncounterJournal and EncounterJournal_LoadUI then EncounterJournal_LoadUI() end
+    elseif not loggedIn or name~="Blizzard_EncounterJournal" then
         return
     end
+    -- LoadUI can fire ADDON_LOADED synchronously, or the journal can
+    -- be loaded on demand well after login. Attach exactly once.
+    if attached or not EncounterJournal then return end
+    attached=true
+    self:UnregisterEvent("ADDON_LOADED")
 
     -- When the EJ closes, hide our panel with it.
     EncounterJournal:HookScript("OnHide", function()
@@ -289,9 +295,6 @@ syncFrame:SetScript("OnEvent", function(self, event)
         VCA.Panel.AnchorToEJ()
         EJHook.UpdateToggleVisibility()
         EJHook.ShowOverviewIfAllowed()
-        if VCA.Panel.IsMinimized() then
-            return
-        end
         EJHook.QueueReevaluateAndShow()
     end)
 
@@ -320,6 +323,7 @@ syncFrame:SetScript("OnEvent", function(self, event)
         end)
         EncounterJournal.instanceSelect:HookScript("OnHide", function()
             VCA.DungeonOverview.Hide()
+            VCA.RaidOverview.Hide()
             EJHook.UpdateToggleVisibility()
             if EncounterJournal:IsShown() and not VCA.LootPool._reentryGuard then
                 EJHook.QueueReevaluateAndShow()
@@ -343,6 +347,7 @@ syncFrame:SetScript("OnEvent", function(self, event)
         if VCA.EJHook.toggleBtn then
             VCA.EJHook.toggleBtn:Hide()
         end
+        if VCA.EJHook.overviewToggleBtn then VCA.EJHook.overviewToggleBtn:Hide() end
 
         -- Tab switching updates EJ state asynchronously; re-check next frame.
         C_Timer.After(0, function()
@@ -353,7 +358,7 @@ syncFrame:SetScript("OnEvent", function(self, event)
             if _s.IsEJDungeonsTabSelected() or _s.IsEJRaidsTabSelected() then
                 if _s.IsEJOnInstanceListView() then
                     EJHook.ShowOverviewIfAllowed()
-                elseif not VCA.Panel.IsMinimized() then
+                else
                     EJHook.QueueReevaluateAndShow()
                 end
             end
@@ -412,7 +417,7 @@ syncFrame:SetScript("OnEvent", function(self, event)
     -- ── Overview toggle button (instance-list view) ─────────────────────────
     local overviewToggleBtn = makeJournalButton()
     overviewToggleBtn:SetScript("OnClick", function()
-        if VCA.DungeonOverview.IsMinimized() then
+        if not VCA.DungeonOverview.IsShown() and not VCA.RaidOverview.IsShown() then
             VCA.DungeonOverview.SetMinimized(false)
             EJHook.ShowOverviewIfAllowed()
         else
@@ -444,5 +449,6 @@ syncFrame:SetScript("OnEvent", function(self, event)
     if EncounterJournal:IsShown() then
         VCA.Panel.AnchorToEJ()
         EJHook.UpdateToggleVisibility()
+        EJHook.QueueReevaluateAndShow()
     end
 end)
